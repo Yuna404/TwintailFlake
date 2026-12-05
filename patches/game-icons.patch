@@ -1,0 +1,333 @@
+diff --git a/public/game-icon-fallback.svg b/public/game-icon-fallback.svg
+new file mode 100644
+index 0000000..ac017bc
+--- /dev/null
++++ b/public/game-icon-fallback.svg
+@@ -0,0 +1,7 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
++  <rect width="64" height="64" rx="12" fill="#211b2e"/>
++  <path d="M22 23h20c6 0 10 5 11 11l1 5c1 5-3 8-7 5l-7-6H24l-7 6c-4 3-8 0-7-5l1-5c1-6 5-11 11-11Z" fill="none" stroke="#c4b5fd" stroke-width="3" stroke-linejoin="round"/>
++  <path d="M22 28v10m-5-5h10" stroke="#c4b5fd" stroke-width="3" stroke-linecap="round"/>
++  <circle cx="40" cy="30" r="2" fill="#c4b5fd"/>
++  <circle cx="45" cy="35" r="2" fill="#c4b5fd"/>
++</svg>
+diff --git a/src/components/common/GameIcon.tsx b/src/components/common/GameIcon.tsx
+new file mode 100644
+index 0000000..b4ed68d
+--- /dev/null
++++ b/src/components/common/GameIcon.tsx
+@@ -0,0 +1,49 @@
++import { forwardRef, useEffect, useState, type ImgHTMLAttributes } from "react";
++import { cacheImage } from "../../utils/imagePreloader";
++import { retryGameIcon } from "../../utils/gameIconRetry";
++
++type GameIconProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "srcSet" | "onLoad" | "onError"> & {
++    src: string;
++};
++
++const fallbackIcon = "/game-icon-fallback.svg";
++type Phase = "original" | "fallback" | "retried" | "exhausted";
++
++const GameIconImage = forwardRef<HTMLImageElement, GameIconProps>(function GameIconImage({ src, alt = "", loading = "eager", decoding = "async", ...props }, ref) {
++    const [phase, setPhase] = useState<Phase>(src ? "original" : "exhausted");
++    const showingOriginal = phase === "original" || phase === "retried";
++
++    useEffect(() => {
++        if (phase !== "fallback") return;
++        let active = true;
++        retryGameIcon(src).then((ok) => {
++            if (active) setPhase(ok ? "retried" : "exhausted");
++        });
++        return () => { active = false; };
++    }, [phase, src]);
++
++    return (
++        <img
++            {...props}
++            ref={ref}
++            src={showingOriginal ? src : fallbackIcon}
++            alt={alt}
++            loading={loading}
++            decoding={decoding}
++            onLoad={(event) => {
++                if (showingOriginal) cacheImage(src, event.currentTarget, false);
++            }}
++            onError={() => {
++                // A failed fallback never starts another request. A failed final
++                // display after a successful probe also keeps the fallback.
++                setPhase((previous) => previous === "original" ? "fallback" : previous === "retried" ? "exhausted" : previous);
++            }}
++        />
++    );
++});
++
++// Reset recovery when the manifest's URL changes; keep the same DOM node
++// throughout each recovery so keyboard focus, tooltip and drag handlers survive.
++export const GameIcon = forwardRef<HTMLImageElement, GameIconProps>(function GameIcon(props, ref) {
++    return <GameIconImage key={props.src} {...props} ref={ref} />;
++});
+diff --git a/src/components/layout/GameInfoOverlay.tsx b/src/components/layout/GameInfoOverlay.tsx
+index 6f889bd..714d3aa 100644
+--- a/src/components/layout/GameInfoOverlay.tsx
++++ b/src/components/layout/GameInfoOverlay.tsx
+@@ -1,4 +1,4 @@
+-import { CachedImage } from "../common/CachedImage";
++import { GameIcon } from "../common/GameIcon";
+ import { translate } from "../../utils/i18n";
+ 
+ interface GameInfoOverlayProps {
+@@ -26,7 +26,7 @@ export default function GameInfoOverlay({
+                 <div className="flex items-center gap-3">
+                     {gameIcon && (
+                         <div className="w-12 h-12 rounded-lg overflow-hidden border border-white/10 flex-shrink-0">
+-                            <CachedImage key={`icon-v${imageVersion}`} src={gameIcon} className="w-full h-full object-cover" alt="Game Icon" />
++                            <GameIcon key={`icon-v${imageVersion}`} src={gameIcon} className="w-full h-full object-cover" alt="Game Icon" />
+                         </div>
+                     )}
+                     <div className="min-w-0">
+diff --git a/src/components/layout/SettingsLayout.tsx b/src/components/layout/SettingsLayout.tsx
+index 67cd633..3b29a0e 100644
+--- a/src/components/layout/SettingsLayout.tsx
++++ b/src/components/layout/SettingsLayout.tsx
+@@ -1,3 +1,4 @@
++import { GameIcon } from "../common/GameIcon";
+ import React, { useState, useEffect } from "react";
+ import { X } from "lucide-react";
+ import { CachedImage } from "../common/CachedImage.tsx";
+@@ -42,7 +43,7 @@ export const SettingsLayout = ({ title, onClose, children, banner, icon, imageVe
+                         <div className="flex items-center gap-6">
+                             {icon && (
+                                 <div className="w-20 h-20 rounded-2xl overflow-hidden shadow-2xl border border-white/10 bg-black/80 transition-transform duration-500 hover:scale-105">
+-                                    <CachedImage key={`icon-v${imageVersion}`} src={icon} className="w-full h-full object-cover" />
++                                    <GameIcon key={`icon-v${imageVersion}`} src={icon} className="w-full h-full object-cover" />
+                                 </div>
+                             )}
+                             <div className="mb-1">
+diff --git a/src/components/pages/DownloadsPage.tsx b/src/components/pages/DownloadsPage.tsx
+index a1d22f6..77d5380 100644
+--- a/src/components/pages/DownloadsPage.tsx
++++ b/src/components/pages/DownloadsPage.tsx
+@@ -1,3 +1,4 @@
++import { GameIcon } from "../common/GameIcon";
+ import { useEffect, useState, useRef, useCallback } from 'react';
+ import { translate } from '../../utils/i18n';
+ import { createPortal } from 'react-dom';
+@@ -915,7 +916,7 @@ export default function DownloadsPage({
+                                             {/* Game Icon */}
+                                             <div className="flex-shrink-0 w-12 h-12 rounded-lg overflow-hidden bg-white/10">
+                                                 {install?.game_icon ? (
+-                                                    <img key={`icon-${job.id}-v${imageVersion}`} src={install.game_icon} alt="" className="w-full h-full object-cover" />
++                                                    <GameIcon key={`icon-${job.id}-v${imageVersion}`} src={install.game_icon} alt="" className="w-full h-full object-cover" />
+                                                 ) : (
+                                                     <div className="w-full h-full flex items-center justify-center text-gray-500">
+                                                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+@@ -1000,7 +1001,7 @@ export default function DownloadsPage({
+                                             {/* Game Icon */}
+                                             <div className="flex-shrink-0 w-10 h-10 rounded-lg overflow-hidden bg-white/10">
+                                                 {install?.game_icon ? (
+-                                                    <img key={`icon-${job.id}-v${imageVersion}`} src={install.game_icon} alt="" className="w-full h-full object-cover" />
++                                                    <GameIcon key={`icon-${job.id}-v${imageVersion}`} src={install.game_icon} alt="" className="w-full h-full object-cover" />
+                                                 ) : (
+                                                     <div className="w-full h-full flex items-center justify-center text-gray-500">
+                                                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+diff --git a/src/components/popups/DownloadGame.tsx b/src/components/popups/DownloadGame.tsx
+index e66dd40..ab50ea8 100644
+--- a/src/components/popups/DownloadGame.tsx
++++ b/src/components/popups/DownloadGame.tsx
+@@ -1,3 +1,4 @@
++import { GameIcon } from "../common/GameIcon";
+ import {
+     Check,
+     ChevronDown,
+@@ -219,7 +220,7 @@ export default function DownloadGame({ disk, setOpenPopup, displayName, settings
+                 <div className="absolute bottom-6 left-8 z-10 flex items-end gap-6">
+                     {icon && (
+                         <div className="w-24 h-24 rounded-2xl overflow-hidden shadow-2xl border-2 border-white/10 bg-black/80 hidden sm:block">
+-                            <CachedImage key={`icon-v${imageVersion}`} src={icon} className="w-full h-full object-cover" alt="Icon" />
++                            <GameIcon key={`icon-v${imageVersion}`} src={icon} className="w-full h-full object-cover" alt="Icon" />
+                         </div>
+                     )}
+                     <div className="mb-1">
+diff --git a/src/components/sidebar/SidebarIconInstall.tsx b/src/components/sidebar/SidebarIconInstall.tsx
+index ca2ef7c..8f270ad 100644
+--- a/src/components/sidebar/SidebarIconInstall.tsx
++++ b/src/components/sidebar/SidebarIconInstall.tsx
+@@ -1,3 +1,4 @@
++import { GameIcon } from "../common/GameIcon";
+ import React, { useRef, useState } from "react";
+ import ReactDOM from "react-dom";
+ import {
+@@ -136,10 +137,9 @@ export default function SidebarIconInstall({ icon, name, id, setCurrentInstall,
+                             if (index !== undefined && onDrop) onDrop(index);
+                         }}
+                     >
+-                        <img
++                        <GameIcon
+                             id={`${id}`}
+                             className={`block w-full h-full rounded-lg cursor-pointer hover:border-purple-600 hover:border-2 focus:border-2 focus:border-purple-600 outline-none disabled:cursor-not-allowed disabled:border-0 ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+-                            srcSet={undefined}
+                             loading={"lazy"}
+                             decoding={"async"}
+                             src={icon}
+@@ -163,7 +163,7 @@ export default function SidebarIconInstall({ icon, name, id, setCurrentInstall,
+                                     setTimeout(() => { elem?.focus({ preventScroll: true }); }, 0);
+                                 }
+                             }}
+-                            alt={"?"}
++                            alt={name}
+                         />
+                         {hasUpdate ? (
+                             <span className="pointer-events-none absolute top-0.5 right-0.5 z-20 flex h-3 w-3">
+diff --git a/src/components/sidebar/SidebarIconManifest.tsx b/src/components/sidebar/SidebarIconManifest.tsx
+index d7054f9..477d346 100644
+--- a/src/components/sidebar/SidebarIconManifest.tsx
++++ b/src/components/sidebar/SidebarIconManifest.tsx
+@@ -1,3 +1,4 @@
++import { GameIcon } from "../common/GameIcon";
+ import React, { useRef, useState } from "react";
+ import ReactDOM from "react-dom";
+ import {
+@@ -57,7 +58,7 @@ export default function SidebarIconManifest({ icon, name, id, setGameIcon, setCu
+ 
+     return (
+         <React.Fragment>
+-            {(enabled) ? <img ref={refs.setReference} {...getReferenceProps()} id={id} className={composedClass} srcSet={undefined} loading={"lazy"} decoding={"async"} src={icon} tabIndex={0} onClick={() => {
++            {(enabled) ? <GameIcon ref={refs.setReference} {...getReferenceProps()} id={id} className={composedClass} loading={"lazy"} decoding={"async"} src={icon} tabIndex={0} onClick={() => {
+                 setOpenPopup(POPUPS.NONE)
+                 setCurrentInstall("")
+                 setCurrentGame(id)
+@@ -65,7 +66,7 @@ export default function SidebarIconManifest({ icon, name, id, setGameIcon, setCu
+                 setGameIcon(icon)
+                 // @ts-ignore
+                 document.getElementById(id).focus();
+-            }} alt={"?"} /> : null}
++            }} alt={name} /> : null}
+             {(enabled && isOpen && popup == POPUPS.NONE) ?
+                 (typeof window !== "undefined" && window.document &&
+                     ReactDOM.createPortal(
+diff --git a/src/utils/gameIconRetry.ts b/src/utils/gameIconRetry.ts
+new file mode 100644
+index 0000000..f48276d
+--- /dev/null
++++ b/src/utils/gameIconRetry.ts
+@@ -0,0 +1,42 @@
++// A single bounded recovery sequence per URL, shared by all icon consumers.
++// Use Image rather than fetch: game manifests can reference CDNs without CORS.
++const pending = new Map<string, Promise<boolean>>();
++const retryDelays = [1000, 4000];
++const attemptTimeout = 6000;
++
++function probe(src: string): Promise<boolean> {
++    return new Promise((resolve) => {
++        const image = new Image();
++        let settled = false;
++        const finish = (ok: boolean) => {
++            if (settled) return;
++            settled = true;
++            clearTimeout(timeout);
++            image.onload = null;
++            image.onerror = null;
++            if (!ok) image.removeAttribute("src");
++            resolve(ok);
++        };
++        const timeout = setTimeout(() => finish(false), attemptTimeout);
++        image.onload = () => finish(image.naturalWidth > 0);
++        image.onerror = () => finish(false);
++        image.src = src;
++    });
++}
++
++export function retryGameIcon(src: string): Promise<boolean> {
++    if (!src) return Promise.resolve(false);
++    const existing = pending.get(src);
++    if (existing) return existing;
++
++    const result = (async () => {
++        for (const delay of retryDelays) {
++            await new Promise<void>((resolve) => setTimeout(resolve, delay));
++            if (await probe(src)) return true;
++        }
++        return false;
++    })().catch(() => false).finally(() => pending.delete(src));
++
++    pending.set(src, result);
++    return result;
++}
+diff --git a/tests/game-icon-retry.test.mjs b/tests/game-icon-retry.test.mjs
+new file mode 100644
+index 0000000..e40187c
+--- /dev/null
++++ b/tests/game-icon-retry.test.mjs
+@@ -0,0 +1,72 @@
++// Run with Node >= 22: node --experimental-strip-types --test tests/game-icon-retry.test.mjs
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { retryGameIcon } from "../src/utils/gameIconRetry.ts";
++
++function mockImages(t, outcomes) {
++    const calls = [];
++    const nativeTimeout = globalThis.setTimeout;
++    const previousImage = globalThis.Image;
++    t.mock.method(globalThis, "setTimeout", (callback, delay, ...args) =>
++        nativeTimeout(callback, delay === 6000 ? 10 : 1, ...args));
++    globalThis.Image = class {
++        naturalWidth = 0;
++        onload = null;
++        onerror = null;
++        set src(url) {
++            calls.push(url);
++            const outcome = outcomes.shift();
++            if (outcome === "hang") return;
++            queueMicrotask(() => {
++                if (outcome === "ok") {
++                    this.naturalWidth = 64;
++                    this.onload?.();
++                } else {
++                    this.onerror?.();
++                }
++            });
++        }
++        removeAttribute() {}
++    };
++    t.after(() => {
++        if (previousImage === undefined) delete globalThis.Image;
++        else globalThis.Image = previousImage;
++    });
++    return calls;
++}
++
++test("concurrent requests share one successful retry and preserve the URL", async (t) => {
++    const calls = mockImages(t, ["ok"]);
++    const url = "https://example.invalid/icon.ico?version=1";
++    const first = retryGameIcon(url);
++    assert.equal(first, retryGameIcon(url));
++    assert.equal(await first, true);
++    assert.deepEqual(calls, [url]);
++});
++
++test("a transient error recovers on the second attempt", async (t) => {
++    const calls = mockImages(t, ["error", "ok"]);
++    assert.equal(await retryGameIcon("https://example.invalid/transient.ico"), true);
++    assert.equal(calls.length, 2);
++});
++
++test("a permanent failure is bounded, and a later recovery can retry", async (t) => {
++    const calls = mockImages(t, ["error", "error", "ok"]);
++    const url = "https://example.invalid/offline.ico";
++    assert.equal(await retryGameIcon(url), false);
++    assert.equal(calls.length, 2);
++    assert.equal(await retryGameIcon(url), true);
++    assert.equal(calls.length, 3);
++});
++
++test("hanging probes time out without blocking recovery", async (t) => {
++    const calls = mockImages(t, ["hang", "hang"]);
++    assert.equal(await retryGameIcon("https://example.invalid/hanging.ico"), false);
++    assert.equal(calls.length, 2);
++});
++
++test("an empty URL never issues a network request", async (t) => {
++    const calls = mockImages(t, []);
++    assert.equal(await retryGameIcon(""), false);
++    assert.equal(calls.length, 0);
++});

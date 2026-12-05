@@ -86,6 +86,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   patches = [
     ./patches/env-vars.patch
     ./patches/runner-gio.patch
+    ./patches/game-icons.patch
   ];
 
   # Backport Tao #1218 until Twintail ships Tao 0.36 or later.

@@ -10,11 +10,17 @@
   pkg-config,
   protobuf,
   perl,
-  makeWrapper,
-  wrapGAppsHook4,
+  coreutils,
+  runtimeShell,
+  symlinkJoin,
+  wrapGAppsHook3,
+  writeShellScript,
   steam-run,
   mangohud,
+  aws-lc,
   openssl,
+  libgit2,
+  sqlite,
   webkitgtk_4_1,
   libsoup_3,
   glib-networking,
@@ -26,6 +32,38 @@
   dejavu_fonts,
   noto-fonts-cjk-sans,
 }:
+
+assert lib.assertMsg (lib.versionAtLeast webkitgtk_4_1.version "2.54.2")
+  "Twintail Wayland requires WebKitGTK 4.1 >= 2.54.2 (Explicit Sync fix).";
+
+let
+  # Older buildFHSEnv versions do not expose /etc/egl in the container.
+  nvidiaEgl = writeShellScript "twintail-nvidia-egl" ''
+    hostEgl=/run/opengl-driver/share/egl/egl_external_platform.d
+    if [[ ! -v __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS &&
+          ! -d /etc/egl/egl_external_platform.d && -d "$hostEgl" ]]; then
+      export __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS="/etc/egl/egl_external_platform.d:/usr/share/egl/egl_external_platform.d:$hostEgl"
+    fi
+    exec "$@"
+  '';
+
+  launcher = command: ''
+    #!${runtimeShell}
+    export PATH="${lib.makeBinPath [ mangohud ]}:\$PATH"
+    export FONTCONFIG_FILE="${
+      makeFontsConf {
+        fontDirectories = [
+          inter
+          dejavu_fonts
+          noto-fonts-cjk-sans
+        ];
+      }
+    }"
+    # steam-run forces the X11 input method; restore the caller's choice.
+    exec ${steam-run}/bin/steam-run ${coreutils}/bin/env -u GTK_IM_MODULE \
+      \''${GTK_IM_MODULE:+"GTK_IM_MODULE=\$GTK_IM_MODULE"} ${command} "\$@"
+  '';
+in
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "twintaillauncher";
@@ -45,7 +83,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   pnpmDeps = fetchPnpmDeps {
     inherit (finalAttrs) pname version src;
     fetcherVersion = 4;
-    hash = "sha256-yJFTycwYSiOJ51WJn/IzrxLDJU1p71w6UAV5atTaqeY=";
+    hash = "sha256-lpqberANUFYlPKn83WeK2H5owlODjxEKxgU8aw1q6to=";
   };
 
   nativeBuildInputs = [
@@ -56,12 +94,14 @@ rustPlatform.buildRustPackage (finalAttrs: {
     pkg-config
     protobuf
     perl
-    makeWrapper
-    wrapGAppsHook4
+    wrapGAppsHook3
   ];
 
   buildInputs = [
+    aws-lc
     openssl
+    libgit2
+    sqlite
     webkitgtk_4_1
     libsoup_3
     glib-networking
@@ -69,15 +109,17 @@ rustPlatform.buildRustPackage (finalAttrs: {
     libayatana-appindicator
   ];
 
+  # Keep the asset plugin, but not the hook's blanket NVIDIA Explicit Sync override.
+  dontTauriFixup = true;
   preFixup = ''
     gappsWrapperArgs+=(
+      --prefix WEBKIT_GST_ALLOWED_URI_PROTOCOLS : asset
+      --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "${cargo-tauri.gst-plugin}/lib/gstreamer-1.0/"
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libayatana-appindicator ]}
-      --set WEBKIT_DISABLE_DMABUF_RENDERER 1
-      --set GDK_BACKEND x11
-      --set WEBKIT_DISABLE_COMPOSITING_MODE 1
+      --set GDK_BACKEND wayland
+      --set TTL_BYPASS_NVIDIA_FIXES 1
       --set SSL_CERT_FILE "${cacert}/etc/ssl/certs/ca-bundle.crt"
       --set NIX_SSL_CERT_FILE "${cacert}/etc/ssl/certs/ca-bundle.crt"
-      --set GTK_IM_MODULE simple
     )
   '';
 
@@ -85,16 +127,22 @@ rustPlatform.buildRustPackage (finalAttrs: {
     mv $out/bin/twintaillauncher $out/bin/.twintaillauncher-real
 
     cat > $out/bin/twintaillauncher <<EOF
-    #!/bin/sh
-    export PATH="${lib.makeBinPath [ mangohud ]}:\$PATH"
-    export FONTCONFIG_FILE="${makeFontsConf {
-      fontDirectories = [ inter dejavu_fonts noto-fonts-cjk-sans ];
-    }}"
-    exec ${steam-run}/bin/steam-run $out/bin/.twintaillauncher-real "\$@"
-    EOF
+    ${launcher "$out/bin/.twintaillauncher-real"}EOF
 
     chmod +x $out/bin/twintaillauncher
   '';
+
+  passthru.nvidia = symlinkJoin {
+    pname = "${finalAttrs.pname}-nvidia";
+    inherit (finalAttrs) version meta;
+    paths = [ finalAttrs.finalPackage ];
+    postBuild = ''
+      rm "$out/bin/twintaillauncher"
+      cat > "$out/bin/twintaillauncher" <<EOF
+      ${launcher "${nvidiaEgl} ${finalAttrs.finalPackage}/bin/.twintaillauncher-real"}EOF
+      chmod +x "$out/bin/twintaillauncher"
+    '';
+  };
 
   meta = {
     description = "Multi-platform launcher for anime games";

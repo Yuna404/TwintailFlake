@@ -31,7 +31,7 @@ jobs:
 
       - name: Build the new version
         if: steps.update.outputs.changed == 'true'
-        run: nix build .#twintaillauncher --print-build-logs
+        run: nix flake check --print-build-logs
 
       - name: Commit and push
         if: steps.update.outputs.changed == 'true'

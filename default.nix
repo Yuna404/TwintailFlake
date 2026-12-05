@@ -11,6 +11,7 @@ let
     config.allowUnfree = true;
   };
 in
-{
+rec {
   twintaillauncher = pkgs.callPackage ./package.nix { };
+  twintaillauncher-nvidia = twintaillauncher.nvidia;
 }

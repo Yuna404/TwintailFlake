@@ -1,13 +1,17 @@
 # TwintailFlake
 
-Nix flake for [Twintail Launcher](https://github.com/TwintailTeam/TwintailLauncher), a multi-platform launcher for anime games. It builds the launcher from source at the latest release tag, so it can be installed natively on NixOS (or any system with Nix flakes).
+Nix flake for [Twintail Launcher](https://github.com/TwintailTeam/TwintailLauncher), a multi-platform launcher for anime games. It builds the launcher from its pinned upstream release for `x86_64-linux`.
 
-Tested on NixOS (unstable, `x86_64-linux`) with Genshin Impact and Honkai: Star Rail.
+Both variants require a native Wayland session. They leave hardware compositing and DMA-BUF enabled. Choose `default` for AMD/Intel or `nvidia` for NVIDIA.
 
 ## Try it
 
 ```sh
+# AMD / Intel
 nix run github:Yuna404/TwintailFlake
+
+# NVIDIA
+nix run github:Yuna404/TwintailFlake#nvidia
 ```
 
 The first run compiles the launcher from source, which takes a few minutes.
@@ -22,34 +26,62 @@ inputs.twintail = {
 };
 ```
 
-Important : Do not make Twintail follow your system's nixpkgs input (e.g., inputs.twintail.inputs.nixpkgs.follows = "nixpkgs";), as this may cause build errors due to dependency incompatibilities.
+Keep Twintail's pinned nixpkgs input. Following a different revision can change build dependencies, including the pnpm store format and WebKitGTK version.
 
-Then add the package, for example in `home.packages` or `environment.systemPackages`:
+Add **one** of these to `home.packages` or `environment.systemPackages`. Both install the same executable and desktop entry.
 
 ```nix
+# AMD / Intel
 inputs.twintail.packages.${pkgs.stdenv.hostPlatform.system}.default
+
+# NVIDIA
+inputs.twintail.packages.${pkgs.stdenv.hostPlatform.system}.nvidia
 ```
 
-An overlay is also available (`overlays.default`) and adds `pkgs.twintaillauncher`.
-If you use the overlay, your `pkgs` needs `allowUnfree = true` because `steam-run` is unfree.
+Alternatively, add `inputs.twintail.overlays.default` to `nixpkgs.overlays`. It exposes `pkgs.twintaillauncher` and `pkgs.twintaillauncher-nvidia`, built using your nixpkgs. The overlay needs a compatible nixpkgs revision and permission for the unfree `steam-run` dependency.
 
 ## Requirements
 
-- Nix with flakes enabled
-- A recent nixpkgs (the package uses `fetchPnpmDeps` with `fetcherVersion = 4`)
-- `x86_64-linux`
+- Nix flakes, `x86_64-linux`, and a Wayland compositor.
+- On NixOS, host graphics drivers exposed through `hardware.graphics.enable`. For NVIDIA, use working NVIDIA DRM modesetting and a driver and compositor that support `linux-drm-syncobj-v1` for Explicit Sync.
+- WebKitGTK 4.1 ≥ 2.54.2. The pinned nixpkgs supplies 2.54.3.
 
 ## How it works
 
-- Built with `rustPlatform.buildRustPackage` and `cargo-tauri.hook`, with the frontend dependencies fetched through pnpm.
-- The launcher is wrapped in `steam-run`, because pressure-vessel and the game runners expect a regular FHS environment, which NixOS does not provide.
-- `mangohud` is added to the `PATH` of the wrapper, since the launcher can use it.
-- The wrapper sets `GDK_BACKEND=x11` and `WEBKIT_DISABLE_DMABUF_RENDERER=1` (Wayland and DMABUF rendering caused problems with WebKit on NVIDIA), and adds `libayatana-appindicator` to `LD_LIBRARY_PATH` for the tray icon.
+- Tauri 2.11.5 / WRY 0.55.1 use GTK **3** and WebKitGTK **4.1** on Linux. `wrapGAppsHook3` supplies GTK 3 schemas and modules. The Tauri GStreamer asset plugin and Ayatana tray library remain available.
+- Both variants use the same Rust/frontend build. `steam-run` retains the FHS environment for Pressure Vessel and downloaded runners; MangoHud remains on `PATH`. The wrapper restores the session's input method instead of inheriting `steam-run`'s `GTK_IM_MODULE=xim`.
+- Both variants bypass [Twintail 2.5.4's GPU probe](https://github.com/TwintailTeam/TwintailLauncher/blob/ttl-v2.5.4/src-tauri/src/utils/gpu.rs) with `TTL_BYPASS_NVIDIA_FIXES=1`. Otherwise, detecting any NVIDIA adapter disables the DMA-BUF renderer, accelerated compositing, driver threaded optimizations, and Explicit Sync. The packaging also omits [the blanket Explicit Sync override from nixpkgs' Tauri hook](https://github.com/NixOS/nixpkgs/pull/506657).
+- Older `steam-run` builds expose host EGL **vendor** manifests but hide `/etc/egl`, which contains NVIDIA's **external platform** manifests. [nixpkgs #578041](https://github.com/NixOS/nixpkgs/pull/578041) fixes the mount in the pinned revision. The NVIDIA variant adds the NixOS host manifest directory only when `/etc/egl/egl_external_platform.d` is absent inside the FHS and the caller did not set a search path. It does not force an EGL vendor, GBM backend, driver version, or sync mode.
+- [WebKitGTK PR #75772](https://github.com/WebKit/WebKit/pull/75772), shipped in 2.54.2, creates GTK 3's EGL context before the frame that needs it. Previously the driver could enable Explicit Sync mid-frame while GTK still committed a shared-memory buffer, causing `Error 71`. This fix is distinct from [older GBM allocation failures](https://github.com/TwintailTeam/TwintailLauncher/issues/36). The [NVIDIA EGL platform documentation](https://github.com/NVIDIA/egl-wayland2#compositor-requirements) lists the separate requirements for DMA-BUF, Explicit Sync, and frame pacing.
+- WebKitGTK 2.54.4 also works around a separate [NVIDIA 580.178.04 fence FD leak](https://github.com/WebKit/WebKit/pull/81392). Follow [nixpkgs #596781](https://github.com/NixOS/nixpkgs/pull/596781) for that release; this flake does not carry a private WebKitGTK build.
 
 ## Updating
 
 To move to a new release, change `version` in `package.nix` and replace the three hashes (`src`, `cargoHash` and `pnpmDeps`). Set each one to `lib.fakeHash`, build, and copy the hash printed after `got:` from the error.
 
+```sh
+nix build .#default .#nvidia --no-link
+nix flake check
+```
+
+`nix flake check` verifies that the two wrappers build and share the same launcher resources and desktop entry. It does not require graphics hardware.
+
+## Validation
+
+- Both variants built on NixOS unstable. On RTX 5080 (driver 620.73.04), both presented DMA-BUF frames with acquire and release points on Umbriel at 3840×2160 / 160 Hz, with `DISPLAY` unset.
+- The NVIDIA variant also passed resize and runner-list scrolling tests in nested Niri 26.04, and downloaded SteamLinuxRuntime 3 and 4 into a fresh on-disk profile. `steam-run` ran a test command inside Pressure Vessel.
+- This does not certify 160 Hz frame pacing on bare-metal Niri, long-session stability, AMD/Intel, Hyprland, Plasma, or game launches end to end.
+
 ## Troubleshooting
 
 - **`bwrap: Can't chdir to ...`**: `steam-run` has its own private `/tmp`. Run the launcher from your home directory, not from a directory under `/tmp`.
+- **Blank window, protocol error, or poor performance**: use the NVIDIA variant on NVIDIA. Check for inherited `WEBKIT_DISABLE_DMABUF_RENDERER`, `WEBKIT_DISABLE_COMPOSITING_MODE`, or `__NV_DISABLE_EXPLICIT_SYNC` settings before comparing runs. Do not set these system-wide.
+- **Collect a Wayland trace** from your home directory:
+
+  ```sh
+  env -u DISPLAY -u WEBKIT_DISABLE_DMABUF_RENDERER \
+    -u WEBKIT_DISABLE_COMPOSITING_MODE -u __NV_DISABLE_EXPLICIT_SYNC \
+    WAYLAND_DEBUG=1 nix run github:Yuna404/TwintailFlake#nvidia 2>twintail-wayland.log
+  ```
+
+  Look for `xdg_toplevel` for the window, DMA-BUF buffer creation and attachment, and `set_acquire_point` plus `set_release_point` on a compositor offering Explicit Sync. A registry advertisement alone does not prove a protocol is in use. On NVIDIA, `nvidia-smi pmon -s um` can corroborate GPU activity in the launcher and its WebKit process.

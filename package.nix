@@ -2,6 +2,7 @@
   lib,
   rustPlatform,
   fetchFromGitHub,
+  fetchurl,
   cargo-tauri,
   fetchPnpmDeps,
   pnpmConfigHook,
@@ -79,6 +80,19 @@ rustPlatform.buildRustPackage (finalAttrs: {
   cargoRoot = "src-tauri";
   buildAndTestSubdir = finalAttrs.cargoRoot;
   cargoHash = "sha256-rJ38CjP+7ahNw6t4VAgoTy8F8QEO2fuItVYWlx+NJ+Q=";
+
+  # Backport Tao #1218 until Twintail ships Tao 0.36 or later.
+  postPatch = ''
+    tao="$cargoDepsCopy/source-registry-0/tao-0.35.3"
+    if [ -d "$tao" ]; then
+      patch --batch --forward --fuzz=0 -d "$tao" -p1 < ${
+        fetchurl {
+          url = "https://github.com/tauri-apps/tao/commit/07f3742b1833b64be27b1ef991e38d557d4276c9.patch";
+          hash = "sha256-RjEFG1wf0pMfb/3t76eXw6FFC+EQR6UTWLzGLP3Y6/M=";
+        }
+      }
+    fi
+  '';
 
   pnpmDeps = fetchPnpmDeps {
     inherit (finalAttrs) pname version src;

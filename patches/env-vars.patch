@@ -1,0 +1,188 @@
+diff --git a/src-tauri/src/utils/game_launch_manager.rs b/src-tauri/src/utils/game_launch_manager.rs
+index 8cf0d27..5bad05d 100644
+--- a/src-tauri/src/utils/game_launch_manager.rs
++++ b/src-tauri/src/utils/game_launch_manager.rs
+@@ -206,16 +206,7 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, install: LauncherInstall, gm: Game
+         cmd.current_dir(dir.clone());
+         cmd.process_group(0);
+ 
+-        if !install.env_vars.is_empty() {
+-            let envs = install.env_vars.clone();
+-            let splitted = envs.split(";").collect::<Vec<&str>>();
+-            let parsed: Option<Vec<(&str, String)>> = splitted.iter().map(|env| {
+-                    if env.is_empty() { return Some(None); }
+-                    let mut tmp = env.splitn(2, "=");
+-                    match (tmp.next(), tmp.next()) { (Some(k), Some(v)) if !k.is_empty() => Some(Some((k, v.replace("\"", "")))), _ => None }
+-                }).collect::<Option<Vec<_>>>().and_then(|vec| Some(vec.into_iter().flatten().collect()));
+-            if let Some(env_vars) = parsed { for (k, v) in env_vars { cmd.env(k, v); } }
+-        }
++        apply_env_vars(&mut cmd, &install.env_vars);
+ 
+         // Load before we spawn the game
+         load_xxmi(app, install.clone(), prefix.clone(), gs.xxmi_path.clone(), runner.clone(), wine64.clone(), exe.clone(), is_proton);
+@@ -286,16 +277,7 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, install: LauncherInstall, gm: Game
+         cmd.current_dir(dir.clone());
+         cmd.process_group(0);
+ 
+-        if !install.env_vars.is_empty() {
+-            let envs = install.env_vars.clone();
+-            let splitted = envs.split(";").collect::<Vec<&str>>();
+-            let parsed: Option<Vec<(&str, String)>> = splitted.iter().map(|env| {
+-                    if env.is_empty() { return Some(None); }
+-                    let mut tmp = env.splitn(2, "=");
+-                    match (tmp.next(), tmp.next()) { (Some(k), Some(v)) if !k.is_empty() => Some(Some((k, v.replace("\"", "")))), _ => None }
+-                }).collect::<Option<Vec<_>>>().and_then(|vec| Some(vec.into_iter().flatten().collect()));
+-            if let Some(env_vars) = parsed { for (k, v) in env_vars { cmd.env(k, v); } }
+-        }
++        apply_env_vars(&mut cmd, &install.env_vars);
+ 
+         // Load before we spawn the game
+         load_xxmi(app, install.clone(), prefix.clone(), gs.xxmi_path.clone(), runner.clone(), wine64.clone(), exe.clone(), is_proton);
+@@ -362,16 +344,7 @@ fn load_xxmi<R: Runtime>(app: &AppHandle<R>, install: LauncherInstall, prefix: S
+             cmd.current_dir(xxmi_path.clone());
+             cmd.process_group(0);
+ 
+-            if !install.env_vars.is_empty() {
+-                let envs = install.env_vars.clone();
+-                let splitted = envs.split(";").collect::<Vec<&str>>();
+-                let parsed: Option<Vec<(&str, String)>> = splitted.iter().map(|env| {
+-                    if env.is_empty() { return Some(None); }
+-                    let mut tmp = env.splitn(2, "=");
+-                    match (tmp.next(), tmp.next()) { (Some(k), Some(v)) if !k.is_empty() => Some(Some((k, v.replace("\"", "")))), _ => None }
+-                }).collect::<Option<Vec<_>>>().and_then(|vec| Some(vec.into_iter().flatten().collect()));
+-                if let Some(env_vars) = parsed { for (k, v) in env_vars { cmd.env(k, v); } }
+-            }
++            apply_env_vars(&mut cmd, &install.env_vars);
+ 
+             match cmd.spawn() {
+                 Ok(mut child) => match child.try_wait() {
+@@ -417,16 +390,7 @@ fn load_fps_unlock<R: Runtime>(app: &AppHandle<R>, install: LauncherInstall, biz
+             cmd.current_dir(fpsunlock_path.clone());
+             cmd.process_group(0);
+ 
+-            if !install.env_vars.is_empty() {
+-                let envs = install.env_vars.clone();
+-                let splitted = envs.split(";").collect::<Vec<&str>>();
+-                let parsed: Option<Vec<(&str, String)>> = splitted.iter().map(|env| {
+-                    if env.is_empty() { return Some(None); }
+-                    let mut tmp = env.splitn(2, "=");
+-                    match (tmp.next(), tmp.next()) { (Some(k), Some(v)) if !k.is_empty() => Some(Some((k, v.replace("\"", "")))), _ => None }
+-                }).collect::<Option<Vec<_>>>().and_then(|vec| Some(vec.into_iter().flatten().collect()));
+-                if let Some(env_vars) = parsed { for (k, v) in env_vars { cmd.env(k, v); } }
+-            }
++            apply_env_vars(&mut cmd, &install.env_vars);
+ 
+             match cmd.spawn() {
+                 Ok(mut child) => match child.try_wait() {
+@@ -489,16 +453,7 @@ fn run_winetricks<R: Runtime>(app: &AppHandle<R>, install: LauncherInstall, stea
+         cmd.current_dir(&install_dir);
+         cmd.process_group(0);
+ 
+-        if !install.env_vars.is_empty() {
+-            let envs = install.env_vars.clone();
+-            let splitted = envs.split(";").collect::<Vec<&str>>();
+-            let parsed: Option<Vec<(&str, String)>> = splitted.iter().map(|env| {
+-                if env.is_empty() { return Some(None); }
+-                let mut tmp = env.splitn(2, "=");
+-                match (tmp.next(), tmp.next()) { (Some(k), Some(v)) if !k.is_empty() => Some(Some((k, v.replace("\"", "")))), _ => None }
+-            }).collect::<Option<Vec<_>>>().and_then(|vec| Some(vec.into_iter().flatten().collect()));
+-            if let Some(env_vars) = parsed { for (k, v) in env_vars { cmd.env(k, v); } }
+-        }
++        apply_env_vars(&mut cmd, &install.env_vars);
+ 
+         match cmd.spawn() {
+             Ok(mut child) => {
+@@ -584,16 +539,7 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, install: LauncherInstall, gm: Game
+         cmd.stderr(Stdio::inherit());
+         cmd.current_dir(dir);
+ 
+-        if !install.env_vars.is_empty() {
+-            let envs = install.env_vars.clone();
+-            let splitted = envs.split(";").collect::<Vec<&str>>();
+-            let parsed: Option<Vec<(&str, String)>> = splitted.iter().map(|env| {
+-                    if env.is_empty() { return Some(None); }
+-                    let mut tmp = env.splitn(2, "=");
+-                    match (tmp.next(), tmp.next()) { (Some(k), Some(v)) if !k.is_empty() => Some(Some((k, v.replace("\"", "")))), _ => None }
+-                }).collect::<Option<Vec<_>>>().and_then(|vec| Some(vec.into_iter().flatten().collect()));
+-            if let Some(env_vars) = parsed { for (k, v) in env_vars { cmd.env(k, v); } }
+-        }
++        apply_env_vars(&mut cmd, &install.env_vars);
+ 
+         match cmd.spawn() {
+             Ok(mut child) => match child.try_wait() {
+@@ -637,16 +583,7 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, install: LauncherInstall, gm: Game
+         cmd.stderr(Stdio::inherit());
+         cmd.current_dir(dir);
+ 
+-        if !install.env_vars.is_empty() {
+-            let envs = install.env_vars.clone();
+-            let splitted = envs.split(";").collect::<Vec<&str>>();
+-            let parsed: Option<Vec<(&str, String)>> = splitted.iter().map(|env| {
+-                    if env.is_empty() { return Some(None); }
+-                    let mut tmp = env.splitn(2, "=");
+-                    match (tmp.next(), tmp.next()) { (Some(k), Some(v)) if !k.is_empty() => Some(Some((k, v.replace("\"", "")))), _ => None }
+-                }).collect::<Option<Vec<_>>>().and_then(|vec| Some(vec.into_iter().flatten().collect()));
+-            if let Some(env_vars) = parsed { for (k, v) in env_vars { cmd.env(k, v); } }
+-        }
++        apply_env_vars(&mut cmd, &install.env_vars);
+ 
+         match cmd.spawn() {
+             Ok(mut child) => match child.try_wait() {
+@@ -693,16 +630,7 @@ fn load_xxmi<R: Runtime>(app: &AppHandle<R>, install: LauncherInstall, xxmi_path
+         cmd.stderr(Stdio::null());
+         cmd.current_dir(xxmi_path);
+ 
+-        if !install.env_vars.is_empty() {
+-            let envs = install.env_vars.clone();
+-            let splitted = envs.split(";").collect::<Vec<&str>>();
+-            let parsed: Option<Vec<(&str, String)>> = splitted.iter().map(|env| {
+-                if env.is_empty() { return Some(None); }
+-                let mut tmp = env.splitn(2, "=");
+-                match (tmp.next(), tmp.next()) { (Some(k), Some(v)) if !k.is_empty() => Some(Some((k, v.replace("\"", "")))), _ => None }
+-            }).collect::<Option<Vec<_>>>().and_then(|vec| Some(vec.into_iter().flatten().collect()));
+-            if let Some(env_vars) = parsed { for (k, v) in env_vars { cmd.env(k, v); } }
+-        }
++        apply_env_vars(&mut cmd, &install.env_vars);
+ 
+         let spawned = cmd.spawn();
+         if spawned.is_ok() {
+@@ -728,16 +656,7 @@ fn load_fps_unlock(install: LauncherInstall, biz: String, game_path: String, fps
+         cmd.stderr(Stdio::null());
+         cmd.current_dir(fpsunlock_path);
+ 
+-        if !install.env_vars.is_empty() {
+-            let envs = install.env_vars.clone();
+-            let splitted = envs.split(";").collect::<Vec<&str>>();
+-            let parsed: Option<Vec<(&str, String)>> = splitted.iter().map(|env| {
+-                if env.is_empty() { return Some(None); }
+-                let mut tmp = env.splitn(2, "=");
+-                match (tmp.next(), tmp.next()) { (Some(k), Some(v)) if !k.is_empty() => Some(Some((k, v.replace("\"", "")))), _ => None }
+-            }).collect::<Option<Vec<_>>>().and_then(|vec| Some(vec.into_iter().flatten().collect()));
+-            if let Some(env_vars) = parsed { for (k, v) in env_vars { cmd.env(k, v); } }
+-        }
++        apply_env_vars(&mut cmd, &install.env_vars);
+ 
+         let spawned = cmd.spawn();
+         if spawned.is_ok() {
+@@ -792,3 +711,21 @@ fn start_playtime_tracker<R: Runtime>(app: &AppHandle<R>, install: LauncherInsta
+         }
+     });
+ }
++
++/// Applies the user's `KEY=VALUE;KEY2=VALUE2` string to a launch command.
++/// Entries are trimmed. An invalid entry is skipped on its own instead of
++/// discarding every other variable. Double quotes are removed from values.
++fn apply_env_vars(cmd: &mut Command, raw: &str) {
++    let mut ignored = 0;
++    for entry in raw.split(';').map(str::trim).filter(|e| !e.is_empty()) {
++        match entry.split_once('=') {
++            Some((k, v)) => {
++                let k = k.trim();
++                if k.is_empty() || k.contains(char::is_whitespace) || k.contains('\0') || v.contains('\0') { ignored += 1; continue; }
++                cmd.env(k, v.replace('"', ""));
++            }
++            None => ignored += 1,
++        }
++    }
++    if ignored > 0 { log::warn!("Ignored {} malformed environment variable entr{} in launch settings", ignored, if ignored == 1 { "y" } else { "ies" }); }
++}

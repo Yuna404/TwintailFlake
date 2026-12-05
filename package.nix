@@ -137,8 +137,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
       --prefix WEBKIT_GST_ALLOWED_URI_PROTOCOLS : asset
       --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "${cargo-tauri.gst-plugin}/lib/gstreamer-1.0/"
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libayatana-appindicator ]}
-      --set GDK_BACKEND wayland
-      --set TTL_BYPASS_NVIDIA_FIXES 1
+      --set-default GDK_BACKEND wayland
+      --set-default TTL_BYPASS_NVIDIA_FIXES 1
       --set SSL_CERT_FILE "${cacert}/etc/ssl/certs/ca-bundle.crt"
       --set NIX_SSL_CERT_FILE "${cacert}/etc/ssl/certs/ca-bundle.crt"
     )

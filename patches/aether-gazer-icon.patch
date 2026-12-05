@@ -1,0 +1,105 @@
+diff --git a/src-tauri/src/utils/db_manager.rs b/src-tauri/src/utils/db_manager.rs
+index d16da37..113d2e3 100644
+--- a/src-tauri/src/utils/db_manager.rs
++++ b/src-tauri/src/utils/db_manager.rs
+@@ -1,6 +1,6 @@
+ use crate::utils::models::{
+     GlobalSettings, LauncherInstall, LauncherManifest, LauncherRepository, LauncherRunner,
+-    XXMISettings,
++    XXMISettings, normalize_game_icon,
+ };
+ use crate::utils::repo_manager::{setup_compatibility_repository, setup_official_repository};
+ use crate::utils::{run_async_command, setup_or_fix_default_paths};
+@@ -884,7 +884,7 @@ pub fn get_install_info_by_id<R: Runtime>(app: &AppHandle<R>, id: String) -> Opt
+             dxvk_path: rslt.get(0).unwrap().get("dxvk_path"),
+             runner_version: rslt.get(0).unwrap().get("runner_version"),
+             dxvk_version: rslt.get(0).unwrap().get("dxvk_version"),
+-            game_icon: rslt.get(0).unwrap().get("game_icon"),
++            game_icon: normalize_game_icon(rslt.get(0).unwrap().get("game_icon")),
+             game_background: rslt.get(0).unwrap().get("game_background"),
+             ignore_updates: rslt.get(0).unwrap().get("ignore_updates"),
+             skip_hash_check: rslt.get(0).unwrap().get("skip_hash_check"),
+@@ -954,7 +954,7 @@ pub fn get_installs_by_manifest_id<R: Runtime>(
+                 dxvk_path: r.get("dxvk_path"),
+                 runner_version: r.get("runner_version"),
+                 dxvk_version: r.get("dxvk_version"),
+-                game_icon: r.get("game_icon"),
++                game_icon: normalize_game_icon(r.get("game_icon")),
+                 game_background: r.get("game_background"),
+                 ignore_updates: r.get("ignore_updates"),
+                 skip_hash_check: r.get("skip_hash_check"),
+@@ -1022,7 +1022,7 @@ pub fn get_installs<R: Runtime>(app: &AppHandle<R>) -> Option<Vec<LauncherInstal
+                 dxvk_path: r.get("dxvk_path"),
+                 runner_version: r.get("runner_version"),
+                 dxvk_version: r.get("dxvk_version"),
+-                game_icon: r.get("game_icon"),
++                game_icon: normalize_game_icon(r.get("game_icon")),
+                 game_background: r.get("game_background"),
+                 ignore_updates: r.get("ignore_updates"),
+                 skip_hash_check: r.get("skip_hash_check"),
+diff --git a/src-tauri/src/utils/models.rs b/src-tauri/src/utils/models.rs
+index f4a6fde..ad1a6fa 100644
+--- a/src-tauri/src/utils/models.rs
++++ b/src-tauri/src/utils/models.rs
+@@ -199,13 +199,61 @@ pub struct DiffUrls {
+     pub ko_kr: String,
+ }
+ 
++// Only replace the obsolete Aether Gazer favicon, not arbitrary manifest URLs.
++// Keep this at the read boundary so repository updates need no local edits.
++pub(crate) fn normalize_game_icon(url: String) -> String {
++    if url == "https://aethergazer.com/favicon.ico" {
++        "https://cdn2.steamgriddb.com/icon_thumb/2eaa7a854bbe0ca588aa9cd22efdf4c1.png".to_owned()
++    } else {
++        url
++    }
++}
++
++fn deserialize_game_icon<'de, D>(deserializer: D) -> Result<String, D::Error>
++where
++    D: serde::Deserializer<'de>,
++{
++    String::deserialize(deserializer).map(normalize_game_icon)
++}
++
+ #[derive(Serialize, Deserialize, Debug, Clone)]
+ pub struct VersionAssets {
++    #[serde(deserialize_with = "deserialize_game_icon")]
+     pub game_icon: String,
+     pub game_background: String,
+     pub game_live_background: Option<String>,
+ }
+ 
++#[cfg(test)]
++mod game_icon_tests {
++    use super::{normalize_game_icon, VersionAssets};
++
++    const OLD: &str = "https://aethergazer.com/favicon.ico";
++    const NEW: &str = "https://cdn2.steamgriddb.com/icon_thumb/2eaa7a854bbe0ca588aa9cd22efdf4c1.png";
++
++    #[test]
++    fn legacy_install_icon_is_normalized() {
++        assert_eq!(normalize_game_icon(OLD.to_owned()), NEW);
++        assert_eq!(normalize_game_icon(NEW.to_owned()), NEW);
++        assert_eq!(normalize_game_icon(String::new()), "");
++        let other = "https://example.org/favicon.ico";
++        assert_eq!(normalize_game_icon(other.to_owned()), other);
++    }
++
++    #[test]
++    fn manifest_assets_replace_only_the_old_icon() {
++        for (input, expected) in [(OLD, NEW), (NEW, NEW), ("https://example.org/icon.png", "https://example.org/icon.png")] {
++            let assets: VersionAssets = serde_json::from_value(serde_json::json!({
++                "game_icon": input,
++                "game_background": OLD,
++                "game_live_background": null
++            })).unwrap();
++            assert_eq!(assets.game_icon, expected);
++            assert_eq!(assets.game_background, OLD);
++        }
++    }
++}
++
+ #[derive(Serialize, Deserialize, Debug, Clone)]
+ pub struct VersionGameFiles {
+     pub full: Vec<FullGameFile>,

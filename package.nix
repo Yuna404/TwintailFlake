@@ -81,12 +81,12 @@ rustPlatform.buildRustPackage (finalAttrs: {
   buildAndTestSubdir = finalAttrs.cargoRoot;
   cargoHash = "sha256-rJ38CjP+7ahNw6t4VAgoTy8F8QEO2fuItVYWlx+NJ+Q=";
 
-  # Parse the per-game environment setting into independent KEY=VALUE pairs
-  # (separated by `;`, line breaks or spaces) instead of one concatenated value.
+  # Small downstream fixes; graphics negotiation remains in WebKitGTK/EGL.
   patches = [
     ./patches/env-vars.patch
     ./patches/runner-gio.patch
     ./patches/game-icons.patch
+    ./patches/aether-gazer-icon.patch
   ];
 
   # Backport Tao #1218 until Twintail ships Tao 0.36 or later.

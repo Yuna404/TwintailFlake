@@ -83,7 +83,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   # Parse the per-game environment setting into independent KEY=VALUE pairs
   # (separated by `;`, line breaks or spaces) instead of one concatenated value.
-  patches = [ ./patches/env-vars.patch ];
+  patches = [
+    ./patches/env-vars.patch
+    ./patches/runner-gio.patch
+  ];
 
   # Backport Tao #1218 until Twintail ships Tao 0.36 or later.
   postPatch = ''

@@ -1,0 +1,42 @@
+diff --git a/src-tauri/src/utils/game_launch_manager.rs b/src-tauri/src/utils/game_launch_manager.rs
+--- a/src-tauri/src/utils/game_launch_manager.rs
++++ b/src-tauri/src/utils/game_launch_manager.rs
+@@ -764,6 +764,11 @@
+ }
+ 
+ fn apply_env_vars(cmd: &mut Command, raw: &str) {
++    // The launcher needs its own GIO modules, but the runner uses a different GLib.
++    // Remove inherited modules only from the child, before applying user overrides.
++    #[cfg(target_os = "linux")]
++    cmd.env_remove("GIO_EXTRA_MODULES");
++
+     let (vars, ignored) = parse_env_vars(raw);
+     for (k, v) in vars { cmd.env(k, v); }
+     if ignored > 0 { log::warn!("Ignored {} malformed environment variable entr{} in launch settings", ignored, if ignored == 1 { "y" } else { "ies" }); }
+@@ -772,6 +777,26 @@
+ #[cfg(test)]
+ mod env_vars_tests {
+     use super::parse_env_vars;
++
++    #[cfg(target_os = "linux")]
++    #[test]
++    fn isolates_launcher_gio_modules_without_losing_game_overrides() {
++        use super::{apply_env_vars, Command};
++        use std::ffi::OsStr;
++
++        let mut cmd = Command::new("unused-test-command");
++        cmd.env("GIO_EXTRA_MODULES", "/launcher/gio");
++        cmd.env("WAYLAND_DISPLAY", "wayland-1");
++        apply_env_vars(&mut cmd, "PROTON_ENABLE_WAYLAND=1");
++        let env = |name: &str| cmd.get_envs().find(|(k, _)| *k == OsStr::new(name)).map(|(_, v)| v);
++        assert_eq!(env("GIO_EXTRA_MODULES"), Some(None));
++        assert_eq!(env("WAYLAND_DISPLAY"), Some(Some(OsStr::new("wayland-1"))));
++        assert_eq!(env("PROTON_ENABLE_WAYLAND"), Some(Some(OsStr::new("1"))));
++
++        apply_env_vars(&mut cmd, "GIO_EXTRA_MODULES=/game/gio");
++        assert_eq!(cmd.get_envs().find(|(k, _)| *k == OsStr::new("GIO_EXTRA_MODULES")).map(|(_, v)| v),
++            Some(Some(OsStr::new("/game/gio"))));
++    }
+ 
+     fn parse(raw: &str) -> Vec<(String, String)> { let mut v = parse_env_vars(raw).0; v.sort(); v }
+     fn kv(pairs: &[(&str, &str)]) -> Vec<(String, String)> { let mut v: Vec<_> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(); v.sort(); v }

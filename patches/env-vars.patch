@@ -1,5 +1,5 @@
 diff --git a/src-tauri/src/utils/game_launch_manager.rs b/src-tauri/src/utils/game_launch_manager.rs
-index 8cf0d27..5bad05d 100644
+index 8cf0d27..06bc445 100644
 --- a/src-tauri/src/utils/game_launch_manager.rs
 +++ b/src-tauri/src/utils/game_launch_manager.rs
 @@ -206,16 +206,7 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, install: LauncherInstall, gm: Game
@@ -164,25 +164,125 @@ index 8cf0d27..5bad05d 100644
  
          let spawned = cmd.spawn();
          if spawned.is_ok() {
-@@ -792,3 +711,21 @@ fn start_playtime_tracker<R: Runtime>(app: &AppHandle<R>, install: LauncherInsta
+@@ -792,3 +711,121 @@ fn start_playtime_tracker<R: Runtime>(app: &AppHandle<R>, install: LauncherInsta
          }
      });
  }
 +
-+/// Applies the user's `KEY=VALUE;KEY2=VALUE2` string to a launch command.
-+/// Entries are trimmed. An invalid entry is skipped on its own instead of
-+/// discarding every other variable. Double quotes are removed from values.
-+fn apply_env_vars(cmd: &mut Command, raw: &str) {
-+    let mut ignored = 0;
-+    for entry in raw.split(';').map(str::trim).filter(|e| !e.is_empty()) {
-+        match entry.split_once('=') {
-+            Some((k, v)) => {
-+                let k = k.trim();
-+                if k.is_empty() || k.contains(char::is_whitespace) || k.contains('\0') || v.contains('\0') { ignored += 1; continue; }
-+                cmd.env(k, v.replace('"', ""));
++/// Splits the per-game environment setting into `(KEY, VALUE)` pairs and the number of ignored fragments.
++/// Entries are separated by `;`, by a line break, or by whitespace followed by a new `NAME=`.
++/// Double quotes group text, including `;` and whitespace, and are removed.
++/// Whitespace inside a value is kept. Nothing is passed through a shell.
++/// An invalid fragment is skipped on its own. When a key repeats, the last value wins.
++fn parse_env_vars(raw: &str) -> (Vec<(String, String)>, usize) {
++    fn starts_assignment(rest: &[char]) -> bool {
++        let mut i = 0;
++        match rest.first() {
++            Some(c) if c.is_ascii_alphabetic() || *c == '_' => i += 1,
++            _ => return false,
++        }
++        while i < rest.len() && (rest[i].is_ascii_alphanumeric() || rest[i] == '_') { i += 1; }
++        i < rest.len() && rest[i] == '='
++    }
++
++    let chars: Vec<char> = raw.chars().collect();
++    let mut entries: Vec<String> = Vec::new();
++    let mut cur = String::new();
++    let mut in_quote = false;
++    let mut i = 0;
++    while i < chars.len() {
++        let c = chars[i];
++        if c == '"' { in_quote = !in_quote; i += 1; continue; }
++        if !in_quote {
++            if c == ';' || c == '\n' || c == '\r' { entries.push(std::mem::take(&mut cur)); i += 1; continue; }
++            if c.is_whitespace() {
++                let mut j = i;
++                while j < chars.len() && chars[j].is_whitespace() && chars[j] != '\n' && chars[j] != '\r' { j += 1; }
++                if starts_assignment(&chars[j..]) { entries.push(std::mem::take(&mut cur)); i = j; continue; }
 +            }
-+            None => ignored += 1,
++        }
++        cur.push(c);
++        i += 1;
++    }
++    entries.push(cur);
++
++    let mut out: Vec<(String, String)> = Vec::new();
++    let mut ignored = 0;
++    for entry in entries.iter().map(|e| e.trim()).filter(|e| !e.is_empty()) {
++        match entry.split_once('=') {
++            Some((k, v)) if !k.is_empty() && !k.contains(char::is_whitespace) && !k.contains('\0') && !v.contains('\0') => {
++                out.retain(|(ek, _)| ek != k);
++                out.push((k.to_string(), v.to_string()));
++            }
++            _ => ignored += 1,
 +        }
 +    }
++    (out, ignored)
++}
++
++fn apply_env_vars(cmd: &mut Command, raw: &str) {
++    let (vars, ignored) = parse_env_vars(raw);
++    for (k, v) in vars { cmd.env(k, v); }
 +    if ignored > 0 { log::warn!("Ignored {} malformed environment variable entr{} in launch settings", ignored, if ignored == 1 { "y" } else { "ies" }); }
++}
++
++#[cfg(test)]
++mod env_vars_tests {
++    use super::parse_env_vars;
++
++    fn parse(raw: &str) -> Vec<(String, String)> { let mut v = parse_env_vars(raw).0; v.sort(); v }
++    fn kv(pairs: &[(&str, &str)]) -> Vec<(String, String)> { let mut v: Vec<_> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(); v.sort(); v }
++
++    #[test]
++    fn space_separated_assignments() {
++        assert_eq!(parse("PROTON_ENABLE_WAYLAND=1 DXVK_HUD=devinfo,fps,frametimes PROTON_LOG=1 DXVK_LOG_LEVEL=info DXVK_FRAME_RATE=120"),
++            kv(&[("PROTON_ENABLE_WAYLAND", "1"), ("DXVK_HUD", "devinfo,fps,frametimes"), ("PROTON_LOG", "1"), ("DXVK_LOG_LEVEL", "info"), ("DXVK_FRAME_RATE", "120")]));
++    }
++
++    #[test]
++    fn semicolon_and_newline_separators() {
++        let want = kv(&[("A", "1"), ("B", "2"), ("C", "3")]);
++        assert_eq!(parse("A=1;B=2;C=3"), want);
++        assert_eq!(parse("A=1; B=2; C=3;"), want);
++        assert_eq!(parse("A=1\nB=2\r\nC=3"), want);
++        assert_eq!(parse("A=1; B=2\nC=3"), want);
++    }
++
++    #[test]
++    fn values_with_special_characters() {
++        assert_eq!(parse("A=hello world;B=1"), kv(&[("A", "hello world"), ("B", "1")]));
++        assert_eq!(parse("X=a=b=c;Y=/p/a th:x,y"), kv(&[("X", "a=b=c"), ("Y", "/p/a th:x,y")]));
++        assert_eq!(parse("A=;B=1"), kv(&[("A", ""), ("B", "1")]));
++    }
++
++    #[test]
++    fn quotes_group_and_are_removed() {
++        assert_eq!(parse("A=\"x y;z\" B=1"), kv(&[("A", "x y;z"), ("B", "1")]));
++        assert_eq!(parse("A=\"x B=y\""), kv(&[("A", "x B=y")]));
++        assert_eq!(parse("P=\"/home/me/my games/log\""), kv(&[("P", "/home/me/my games/log")]));
++    }
++
++    #[test]
++    fn no_shell_interpretation() {
++        assert_eq!(parse("A=$HOME;B=$(id);C=`x`"), kv(&[("A", "$HOME"), ("B", "$(id)"), ("C", "`x`")]));
++    }
++
++    #[test]
++    fn invalid_entries_are_skipped_individually() {
++        let (v, ignored) = parse_env_vars("A=1;B;=x;BAD KEY=2;C=3");
++        let mut v = v; v.sort();
++        assert_eq!(v, kv(&[("A", "1"), ("C", "3"), ("KEY", "2")]));
++        assert_eq!(ignored, 3);
++    }
++
++    #[test]
++    fn last_duplicate_wins() {
++        assert_eq!(parse("A=1;B=2;A=3"), kv(&[("A", "3"), ("B", "2")]));
++    }
++
++    #[test]
++    fn empty_input() {
++        assert!(parse("").is_empty());
++        assert!(parse(" ; ;\n").is_empty());
++    }
 +}

@@ -81,8 +81,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
   buildAndTestSubdir = finalAttrs.cargoRoot;
   cargoHash = "sha256-rJ38CjP+7ahNw6t4VAgoTy8F8QEO2fuItVYWlx+NJ+Q=";
 
-  # Apply each KEY=VALUE entry on its own: trim spaces and skip invalid entries
-  # instead of dropping every variable when one entry is malformed.
+  # Parse the per-game environment setting into independent KEY=VALUE pairs
+  # (separated by `;`, line breaks or spaces) instead of one concatenated value.
   patches = [ ./patches/env-vars.patch ];
 
   # Backport Tao #1218 until Twintail ships Tao 0.36 or later.

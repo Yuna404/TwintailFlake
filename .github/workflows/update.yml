@@ -21,11 +21,9 @@ jobs:
 
       - name: Check for a new release
         id: update
-        env:
-          # nix-update's merged-patch check imports <nixpkgs>.
-          NIX_PATH: nixpkgs=flake:nixpkgs
         run: |
-          nix run nixpkgs#nix-update -- twintaillauncher --version-regex 'ttl-v(.*)'
+          # 1.17.1 reverts the patch probe that ran before dependency hashes were updated.
+          nix run github:Mic92/nix-update/v1.17.1 -- twintaillauncher --version-regex 'ttl-v(.*)'
           if git diff --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else

@@ -68,18 +68,18 @@ in
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "twintaillauncher";
-  version = "2.5.4";
+  version = "2.5.5";
 
   src = fetchFromGitHub {
     owner = "TwintailTeam";
     repo = "TwintailLauncher";
     tag = "ttl-v${finalAttrs.version}";
-    hash = "sha256-hhTh8DE0cOPFz5jErQuASHQKL3dwD/EHOjUaBFbE92k=";
+    hash = "sha256-7vN1AwzBh3yorLGJ3d18Wed+KOcM43EcCp4n/lnks5o=";
   };
 
   cargoRoot = "src-tauri";
   buildAndTestSubdir = finalAttrs.cargoRoot;
-  cargoHash = "sha256-rJ38CjP+7ahNw6t4VAgoTy8F8QEO2fuItVYWlx+NJ+Q=";
+  cargoHash = "sha256-qHh9V/Vb0I10APPbrI9GLANSsof5fuJ/D3argUmTYzo=";
 
   # Small downstream fixes; graphics negotiation remains in WebKitGTK/EGL.
   patches = [

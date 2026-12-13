@@ -18,6 +18,7 @@
   writeShellScript,
   steam-run,
   mangohud,
+  winetricks,
   aws-lc,
   openssl,
   libgit2,
@@ -50,7 +51,7 @@ let
 
   launcher = command: ''
     #!${runtimeShell}
-    export PATH="${lib.makeBinPath [ mangohud ]}:\$PATH"
+    export PATH="${lib.makeBinPath [ mangohud winetricks ]}:\$PATH"
     export FONTCONFIG_FILE="${
       makeFontsConf {
         fontDirectories = [
